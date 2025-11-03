@@ -844,6 +844,7 @@ function getGateWaysKeys(){
     $nowPaymentOther = $botState['nowPaymentOther']=="on"?$buttonValues['on']:$buttonValues['off'];
     $tronWallet = $botState['tronWallet']=="on"?$buttonValues['on']:$buttonValues['off'];
     $zarinpal = $botState['zarinpal']=="on"?$buttonValues['on']:$buttonValues['off'];
+    $swapwallet = $botState['swapwallet']=="on"?$buttonValues['on']:$buttonValues['off'];
     $nextpay = $botState['nextpay']=="on"?$buttonValues['on']:$buttonValues['off'];
     $rewaredChannel = $botState['rewardChannel']??" ";
     $lockChannel = $botState['lockChannel']??" ";
@@ -872,6 +873,18 @@ function getGateWaysKeys(){
             ['text'=>"کد درگاه زرین پال",'callback_data'=>"wizwizch"]
         ],
         [
+            ['text'=>(!empty($paymentKeys['swapwallet'])?$paymentKeys['swapwallet']:" "),'callback_data'=>"changePaymentKeysswapwallet"],
+            ['text'=>"کد درگاه سواپ‌ولت",'url'=>"https://t.me/wizwizswapwallet"]
+        ],
+        [
+            ['text'=>(!empty($paymentKeys['swapwalletUsername'])?$paymentKeys['swapwalletUsername']:" "),'callback_data'=>"changePaymentKeysswapwalletUsername"],
+            ['text'=>"یوزرنیم درگاه سواپ‌ولت",'callback_data'=>"wizwizch"]
+        ],
+        [
+            ['text'=>(!empty($paymentKeys['swapwalletNetwork'])?$paymentKeys['swapwalletNetwork']:" "),'callback_data'=>"changePaymentKeysswapwalletNetwork"],
+            ['text'=>"شبکه فعال برای تتر سواپ‌ولت",'callback_data'=>"wizwizch"]
+        ],
+        [
             ['text'=>(!empty($paymentKeys['nextpay'])?$paymentKeys['nextpay']:" "),'callback_data'=>"changePaymentKeysnextpay"],
             ['text'=>"کد درگاه نکست پی",'callback_data'=>"wizwizch"]
         ],
@@ -894,6 +907,10 @@ function getGateWaysKeys(){
         [
             ['text'=>$zarinpal,'callback_data'=>"changeGateWayszarinpal"],
             ['text'=>"درگاه زرین پال",'callback_data'=>"wizwizch"]
+        ],
+        [
+            ['text'=>$swapwallet,'callback_data'=>"changeGateWaysswapwallet"],
+            ['text'=>"سواپ‌ولت",'callback_data'=>"wizwizch"]
         ],
         [
             ['text'=>$nowPaymentWallet,'callback_data'=>"changeGateWaysnowPaymentWallet"],

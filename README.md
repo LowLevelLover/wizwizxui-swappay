@@ -130,7 +130,7 @@ bash <(curl -Ls https://raw.githubusercontent.com/vaxilu/x-ui/master/install.sh)
 
 # Features
 
-- nowpayments - zarinpal - nextpay portal and rial currency
+- nowpayments - zarinpal - swapwallet - nextpay portal and rial currency
 - Support for - xtls - tls - reality - Grpc - ws - tcp
 - vless - vmess - trojan support
 - The possibility of extending the service

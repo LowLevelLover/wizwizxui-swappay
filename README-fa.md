@@ -138,7 +138,7 @@ bash <(curl -Ls https://raw.githubusercontent.com/vaxilu/x-ui/master/install.sh)
 
 # امکانات
 
-- درگاه nowpayments - zarinpal - nextpay و ارزی ریالی
+- درگاه nowpayments - zarinpal - swapwallet - nextpay و ارزی ریالی
 - پشتیبانی از - xtls - tls - reality - Grpc - ws - tcp
 - پشتیبانی vless - vmess - trojan
 - امکان تمدید سرویس

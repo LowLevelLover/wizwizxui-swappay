@@ -163,6 +163,49 @@ if(mysqli_num_rows($payInfo)==0){
     }
 }
 }
+elseif(isset($_GET['swapwallet'])){
+$hash_id = $_GET['hash_id'];
+
+$stmt = $connection->prepare("SELECT * FROM `pays` WHERE `hash_id` = ? AND (`state` = 'pending' OR `state` = 'send')");
+$stmt->bind_param("s", $hash_id);
+$stmt->execute();
+$payInfo = $stmt->get_result();
+$stmt->close();
+
+if(mysqli_num_rows($payInfo)==0){
+    sendMessage("کد پرداخت یافت نشد");
+}else{
+    $payParam = $payInfo->fetch_assoc();
+    $rowId = $payParam['id'];
+    $userId = $payParam['user_id'];
+
+    $swapwalletUsername = $paymentKeys['swapwalletUsername'];
+    $swapwalletToken = $paymentKeys['swapwallet'];
+
+    $ch = curl_init("https://swapwallet.app/api/v2/payment/{$swapwalletUsername}/invoices/with-order-id/{$hash_id}");
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_HTTPHEADER, ['Authorization: Bearer ' . $swapwalletToken]);
+    $response = curl_exec($ch);
+    curl_close($ch);
+
+    $response = json_decode($response, true);
+    if($response['status'] === 'OK'){
+        $response = $response['result'];
+        if($response['status'] == 'PAID'){
+            doAction($rowId, 'swapwallet');
+        } else {
+            $stmt = $connection->prepare("UPDATE `pays` SET `state` = 'canceled' WHERE `hash_id` = ?");
+            $stmt->bind_param("s", $hash_id);
+            $stmt->execute();
+            $stmt->close();
+
+            sendMessage("پرداخت انجام نشد درگاه تتری", null, 'MarkDown', $userId);
+        }
+    } else {
+        sendMessage("خطا در بررسی وضعیت پرداخت درگاه‌ تتری", null, 'MarkDown', $userId);
+    }
+}
+}
 else{
 showForm("درگاه پرداخت شناسایی نشد","خطا!");
 exit();

@@ -228,6 +228,15 @@ if(preg_match('/^changePaymentKeys(\w+)/',$data,$match) && ($from_id == $admin |
         case "zarinpal":
             $gate = "کد جدید درگاه زرین پال";
             break;
+        case "swapwallet":
+            $gate = "کد درگاه سواپ‌ولت";
+            break;
+        case "swapwalletUsername":
+            $gate = "یوزرنیم درگاه سواپ‌ولت";
+            break;
+        case "swapwalletNetwork":
+            $gate = "شبکه فعال برای تتر در سواپ‌ولت";
+            break;
         case "bankAccount":
             $gate = "شماره حساب جدید";
             break;
@@ -771,6 +780,7 @@ if($userInfo['step'] == "increaseMyWallet" && $text != $buttonValues['cancel']){
     if($botState['nowPaymentWallet'] == "on") $keyboard[] = [['text' => $buttonValues['now_payment_gateway'],  'url' => $botUrl . "pay/?nowpayment&hash_id=" . $hash_id]];
     if($botState['zarinpal'] == "on") $keyboard[] = [['text' => $buttonValues['zarinpal_gateway'],  'url' => $botUrl . "pay/?zarinpal&hash_id=" . $hash_id]];
     if($botState['nextpay'] == "on") $keyboard[] = [['text' => $buttonValues['nextpay_gateway'],  'url' => $botUrl . "pay/?nextpay&hash_id=" . $hash_id]];
+    if($botState['swapwallet'] == "on") $keyboard[] = [['text' => $buttonValues['swapwallet_gateway'],  'callback_data' => "payWithswapwallet" . $hash_id]];
     if($botState['weSwapState'] == "on") $keyboard[] = [['text' => $buttonValues['weswap_gateway'],  'callback_data' => "payWithWeSwap" . $hash_id]];
     if($botState['tronWallet'] == "on") $keyboard[] = [['text' => $buttonValues['tron_gateway'],  'callback_data' => "payWithTronWallet" . $hash_id]];
 
@@ -1365,6 +1375,133 @@ if(preg_match('/^createAccAmount(\d+)_(\d+)_(\d+)/',$userInfo['step'], $match) &
     }
     sendMessage("☑️|❤️ اکانت های جدید با موفقیت ساخته شد",getMainKeys());
     setUser();
+}
+if(preg_match('/payWithswapwallet(?<hashId>.*)/',$data,$match)) {
+    $hash_id = $match['hashId'];
+    $stmt = $connection->prepare("SELECT * FROM `pays` WHERE `hash_id` = ? AND `state` = 'pending'");
+    $stmt->bind_param('s', $hash_id);
+    $stmt->execute();
+    $payInfo = $stmt->get_result();
+    $payParam = $payInfo->fetch_assoc();
+    $stmt->close();
+    if($payInfo->num_rows == 0){
+        $text = "/start";
+        $data = "";
+        delMessage();
+        goto GOTOSTART;
+    }
+
+    delMessage();
+
+    $payType = $payParam['type'];
+    if($payType == "BUY_SUB") $type = "خرید اکانت";
+    elseif($payType == "RENEW_ACCOUNT"){
+        $type = "تمدید اکانت";
+        $oid = $payParam['plan_id'];
+        $stmt = $connection->prepare("SELECT * FROM `orders_list` WHERE `id` = ?");
+        $stmt->bind_param("i", $oid);
+        $stmt->execute();
+        $order = $stmt->get_result();
+        $stmt->close();
+        if($order->num_rows == 0){
+            alert($mainValues['config_not_found']);
+            exit();
+        }
+    }
+    elseif($payType == "RENEW_SCONFIG") $type = "تمدید اکانت";
+    elseif($payType == "INCREASE_WALLET") $type ="شارژ کیف پول";
+    elseif(preg_match('/^INCREASE_DAY_(\d+)_(\d+)/',$payType)) $type = "افزایش زمان اکانت";
+    elseif(preg_match('/^INCREASE_VOLUME_(\d+)_(\d+)/',$payType)) $type = "افزایش حجم اکانت";
+
+    $stmt = $connection->prepare("SELECT * FROM `setting` WHERE `type` = 'PAYMENT_KEYS'");
+    $stmt->execute();
+    $paymentKeys = $stmt->get_result()->fetch_assoc()['value'];
+    $paymentKeys !== null ? $paymentKeys = json_decode($paymentKeys,true) : $paymentKeys = [];
+    $stmt->close();
+
+    $swapwalletUsername = $paymentKeys['swapwalletUsername'];
+    $swapwalletNetwork = strtoupper($paymentKeys['swapwalletNetwork']);
+    $swapwalletToken = $paymentKeys['swapwallet'];
+    $CallbackURL = $botUrl . "pay/back.php?swapwallet&hash_id=$hash_id";
+    $amount = $payParam['price'];
+
+    $ch = curl_init("https://swapwallet.app/api/v2/payment/{$swapwalletUsername}/invoices/temporary-wallet");
+    curl_setopt($ch, CURLOPT_POST, true);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_HTTPHEADER, [
+        'Content-Type: application/json',
+        'Authorization: Apikey ' . $swapwalletToken
+    ]);
+    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([
+        'amount' => [
+            'number' => $amount,
+            'unit' => 'IRT'
+        ],
+        'allowedToken' => 'USDT',
+        'network' => $swapwalletNetwork,
+        'ttl' => 1200,
+        'webhookUrl' => $CallbackURL,
+        'underPaidCoveragePercent' => null,
+        'orderId' => $hash_id,
+        'customData' => $type
+    ]));
+
+    $response = curl_exec($ch);
+    curl_close($ch);
+
+    $response = json_decode($response, true);
+    if($response['status'] === 'OK'){
+        $response = $response['result'];
+        $invoiceId = $response['id'];
+        $walletAddress = $response['walletAddress'];
+        $amount = $response['amount']['amount'];
+
+        $expiredAt = $response['expiredAt'];
+        $isoString = preg_replace('/\.(\d{6})\d+/', '.$1', $expiredAt);
+        $isoString = str_replace('Z', '+00:00', $isoString);
+        $time = new DateTime($isoString, new DateTimeZone('UTC'));
+        $time->setTimezone(new DateTimeZone('Asia/Tehran'));
+
+        $stmt = $connection->prepare("UPDATE `pays` SET `payid` = ? WHERE `hash_id` = ?");
+        $stmt->bind_param("ss", $invoiceId, $hash_id);
+        $stmt->execute();
+        $stmt->close();
+
+        $buttons = [];
+        foreach ($response['links'] as $link) {
+            if (!isset($link['name'])) {
+                continue;
+            }
+            if ($link['name'] === 'SWAP_WALLET') {
+                $buttons[] = [[
+                    'text' => 'پرداخت با سواپ‌ولت',
+                    'url' => $link['url']
+                ]];
+            } else if ($link['name'] === 'TRUST_WALLET') {
+                $buttons[] = [[
+                    'text' => 'پرداخت با تراست ولت',
+                    'url' => $link['url']
+                ]];
+            }
+        }
+
+        $buttons[] = [[
+            'text' => 'پرداخت با بیت‌پین',
+            'url' => 'https://bitpin.ir/withdraw/USDT?address=' . $walletAddress . '&amount='. $amount['number'] .'&unit=USDT'
+        ]];
+
+        $keyboard = json_encode(['inline_keyboard'=>$buttons]);
+        sendMessage(
+            'لطفا دقیقا مبلغ ' . $amount['number'] . ' ' . $amount['unit'] . ' را روی شبکه ' . $swapwalletNetwork .
+            " به ادرس ولت زیر ارسال کنید:\n\n`" . $walletAddress . "`\n\nاین رسید در " .
+            $time->format("H:i") . ' به وقت تهران منقضی خواهد شد.',
+            $keyboard,
+        );
+    } else {
+        alert("خطا در ایجاد صورتحساب پرداخت تتری");
+    }
+
+    exit;
 }
 if(preg_match('/payWithTronWallet(.*)/',$data,$match)) {
     $stmt = $connection->prepare("SELECT * FROM `pays` WHERE `hash_id` = ?");
@@ -2617,6 +2754,7 @@ if((preg_match('/^discountCustomPlanDay(\d+)/',$userInfo['step'], $match) || pre
     if($botState['nowPaymentOther'] == "on") $keyboard[] = [['text' => $buttonValues['now_payment_gateway'],  'url' => $botUrl . "pay/?nowpayment&hash_id=" . $hash_id]];
     if($botState['zarinpal'] == "on") $keyboard[] = [['text' => $buttonValues['zarinpal_gateway'],  'url' => $botUrl . "pay/?zarinpal&hash_id=" . $hash_id]];
     if($botState['nextpay'] == "on") $keyboard[] = [['text' => $buttonValues['nextpay_gateway'],  'url' => $botUrl . "pay/?nextpay&hash_id=" . $hash_id]];
+    if($botState['swapwallet'] == "on") $keyboard[] = [['text' => $buttonValues['swapwallet_gateway'],  'callback_data' => "payWithswapwallet" . $hash_id]];
     if($botState['weSwapState'] == "on") $keyboard[] = [['text' => $buttonValues['weswap_gateway'],  'callback_data' => "payWithWeSwap" . $hash_id]];
     if($botState['walletState'] == "on") $keyboard[] = [['text' => $buttonValues['pay_with_wallet'],  'callback_data' => "payCustomWithWallet$hash_id"]];
     if($botState['tronWallet'] == "on") $keyboard[] = [['text' => $buttonValues['tron_gateway'],  'callback_data' => "payWithTronWallet" . $hash_id]];
@@ -2840,6 +2978,7 @@ if((preg_match('/^discountSelectPlan(\d+)_(\d+)_(\d+)/',$userInfo['step'],$match
         if($botState['nowPaymentOther'] == "on") $keyboard[] = [['text' => $buttonValues['now_payment_gateway'],  'url' => $botUrl . "pay/?nowpayment&hash_id=" . $hash_id]];
         if($botState['zarinpal'] == "on") $keyboard[] = [['text' => $buttonValues['zarinpal_gateway'],  'url' => $botUrl . "pay/?zarinpal&hash_id=" . $hash_id]];
         if($botState['nextpay'] == "on") $keyboard[] = [['text' => $buttonValues['nextpay_gateway'],  'url' => $botUrl . "pay/?nextpay&hash_id=" . $hash_id]];
+        if($botState['swapwallet'] == "on") $keyboard[] = [['text' => $buttonValues['swapwallet_gateway'],  'callback_data' => "payWithswapwallet" . $hash_id]];
         if($botState['weSwapState'] == "on") $keyboard[] = [['text' => $buttonValues['weswap_gateway'],  'callback_data' => "payWithWeSwap" . $hash_id]];
         if($botState['walletState'] == "on") $keyboard[] = [['text' => $buttonValues['pay_with_wallet'],  'callback_data' => "payWithWallet$hash_id"]];
         if($botState['tronWallet'] == "on") $keyboard[] = [['text' => $buttonValues['tron_gateway'],  'callback_data' => "payWithTronWallet" . $hash_id]];
@@ -6332,6 +6471,7 @@ if(preg_match('/sConfigRenewPlan(\d+)_(\d+)/',$data, $match) && ($botState['sell
     if($botState['nowPaymentOther'] == "on") $keyboard[] = [['text' => $buttonValues['now_payment_gateway'],  'url' => $botUrl . "pay/?nowpayment&hash_id=" . $hash_id]];
     if($botState['zarinpal'] == "on") $keyboard[] = [['text' => $buttonValues['zarinpal_gateway'],  'url' => $botUrl . "pay/?zarinpal&hash_id=" . $hash_id]];
     if($botState['nextpay'] == "on") $keyboard[] = [['text' => $buttonValues['nextpay_gateway'],  'url' => $botUrl . "pay/?nextpay&hash_id=" . $hash_id]];
+    if($botState['swapwallet'] == "on") $keyboard[] = [['text' => $buttonValues['swapwallet_gateway'],  'callback_data' => "payWithswapwallet" . $hash_id]];
     if($botState['weSwapState'] == "on") $keyboard[] = [['text' => $buttonValues['weswap_gateway'],  'callback_data' => "payWithWeSwap" . $hash_id]];
     if($botState['walletState'] == "on") $keyboard[] = [['text' => $buttonValues['pay_with_wallet'],  'callback_data' => "payWithWallet$hash_id"]];
     if($botState['tronWallet'] == "on") $keyboard[] = [['text' => $buttonValues['tron_gateway'],  'callback_data' => "payWithTronWallet" . $hash_id]];
@@ -7785,6 +7925,7 @@ if(preg_match('/^discountRenew(\d+)_(\d+)/',$userInfo['step'], $match) || preg_m
     if($botState['nowPaymentOther'] == "on") $keyboard[] = [['text' => $buttonValues['now_payment_gateway'],  'url' => $botUrl . "pay/?nowpayment&hash_id=" . $hash_id]];
     if($botState['zarinpal'] == "on") $keyboard[] = [['text' => $buttonValues['zarinpal_gateway'],  'url' => $botUrl . "pay/?zarinpal&hash_id=" . $hash_id]];
     if($botState['nextpay'] == "on") $keyboard[] = [['text' => $buttonValues['nextpay_gateway'],  'url' => $botUrl . "pay/?nextpay&hash_id=" . $hash_id]];
+    if($botState['swapwallet'] == "on") $keyboard[] = [['text' => $buttonValues['swapwallet_gateway'],  'callback_data' => "payWithswapwallet" . $hash_id]];
     if($botState['weSwapState'] == "on") $keyboard[] = [['text' => $buttonValues['weswap_gateway'],  'callback_data' => "payWithWeSwap" . $hash_id]];
     if($botState['walletState'] == "on") $keyboard[] = [['text' => "پرداخت با موجودی مبلغ $price",  'callback_data' => "payRenewWithWallet$hash_id"]];
     if($botState['tronWallet'] == "on") $keyboard[] = [['text' => $buttonValues['tron_gateway'],  'callback_data' => "payWithTronWallet" . $hash_id]];
@@ -8680,6 +8821,7 @@ if(preg_match('/selectPlanDayIncrease(?<orderId>.+)_(?<dayId>.+)/',$data,$match)
     if($botState['nowPaymentOther'] == "on") $keyboard[] = [['text' => $buttonValues['now_payment_gateway'],  'url' => $botUrl . "pay/?nowpayment&hash_id=" . $hash_id]];
     if($botState['zarinpal'] == "on") $keyboard[] = [['text' => $buttonValues['zarinpal_gateway'],  'url' => $botUrl . "pay/?zarinpal&hash_id=" . $hash_id]];
     if($botState['nextpay'] == "on") $keyboard[] = [['text' => $buttonValues['nextpay_gateway'],  'url' => $botUrl . "pay/?nextpay&hash_id=" . $hash_id]];
+    if($botState['swapwallet'] == "on") $keyboard[] = [['text' => $buttonValues['swapwallet_gateway'],  'callback_data' => "payWithswapwallet" . $hash_id]];
     if($botState['weSwapState'] == "on") $keyboard[] = [['text' => $buttonValues['weswap_gateway'],  'callback_data' => "payWithWeSwap" . $hash_id]];
     if($botState['walletState'] == "on") $keyboard[] = [['text' => $buttonValues['pay_with_wallet'],  'callback_data' => "payIncraseDayWithWallet$hash_id"]];
     if($botState['tronWallet'] == "on") $keyboard[] = [['text' => $buttonValues['tron_gateway'],  'callback_data' => "payWithTronWallet" . $hash_id]];
@@ -9057,6 +9199,7 @@ if(preg_match('/increaseVolumePlan(?<orderId>.+)_(?<volumeId>.+)/',$data,$match)
     if($botState['nowPaymentOther'] == "on") $keyboard[] = [['text' => $buttonValues['now_payment_gateway'],  'url' => $botUrl . "pay/?nowpayment&hash_id=" . $hash_id]];
     if($botState['zarinpal'] == "on") $keyboard[] = [['text' => $buttonValues['zarinpal_gateway'],  'url' => $botUrl . "pay/?zarinpal&hash_id=" . $hash_id]];
     if($botState['nextpay'] == "on") $keyboard[] = [['text' => $buttonValues['nextpay_gateway'],  'url' => $botUrl . "pay/?nextpay&hash_id=" . $hash_id]];
+    if($botState['swapwallet'] == "on") $keyboard[] = [['text' => $buttonValues['swapwallet_gateway'],  'callback_data' => "payWithswapwallet" . $hash_id]];
     if($botState['weSwapState'] == "on") $keyboard[] = [['text' => $buttonValues['weswap_gateway'],  'callback_data' => "payWithWeSwap" . $hash_id]];
     if($botState['walletState'] == "on") $keyboard[] = [['text' => "💰پرداخت با موجودی  " . $planprice,  'callback_data' => "payIncraseWithWallet$hash_id"]];
     if($botState['tronWallet'] == "on") $keyboard[] = [['text' => $buttonValues['tron_gateway'],  'callback_data' => "payWithTronWallet" . $hash_id]];

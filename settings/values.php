@@ -310,6 +310,7 @@ $buttonValues = [
     'cart_to_cart'=>"💳 کارت به کارت",
     'now_payment_gateway'=>"💳 درگاه NowPayment",
     'zarinpal_gateway'=> "💳 درگاه زرین پال",
+    'swapwallet_gateway'=> "💳 درگاه تتری",
     'nextpay_gateway'=>"💳 درگاه نکست پی",
     'weswap_gateway'=>"💳 درگاه ارزی ریالی",
     'approve' => 'تایید ✅',
